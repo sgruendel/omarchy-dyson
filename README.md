@@ -1,7 +1,7 @@
 # Dyson HushJet for Omarchy
 
 [![build](https://github.com/sgruendel/omarchy-dyson/actions/workflows/build.yaml/badge.svg)](https://github.com/sgruendel/omarchy-dyson/actions/workflows/build.yaml)
-[![Coverage](https://img.shields.io/badge/Coverage-85.2%25-brightgreen)](https://github.com/sgruendel/omarchy-dyson/actions/workflows/build.yaml)
+[![Coverage](https://img.shields.io/badge/Coverage-85.5%25-brightgreen)](https://github.com/sgruendel/omarchy-dyson/actions/workflows/build.yaml)
 
 ![The Dyson HushJet panel with particle readings, a 24-hour chart and fan controls](preview.png)
 
