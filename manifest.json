@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "sgruendel.dyson",
   "name": "Dyson HushJet",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "Stefan Gründel",
   "license": "MIT",
   "description": "Direct local control of a Dyson HushJet Purifier Compact (HJ10), without Home Assistant",

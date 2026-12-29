@@ -31,7 +31,8 @@ Then click the fan icon in the bar:
    folder. It is only used if it matches the checksum in `backend.sha256`. Nothing is downloaded before you click.
 2. **Sign in** opens a terminal and connects the plugin to your purifier.
 
-After a plugin update, the panel asks you to install the matching backend.
+After a plugin update, run `omarchy restart shell` to load the new version. The panel then asks you to install the
+matching backend.
 
 Signing in needs your MyDyson account **once**: email, password and the code Dyson emails you. It reads the purifier's
 local password from your account, saves it in the keyring and tests the connection. Your MyDyson password is sent only
