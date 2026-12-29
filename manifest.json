@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "sgruendel.dyson",
+  "name": "Dyson HushJet",
+  "version": "0.1.0",
+  "author": "Stefan Gründel",
+  "license": "MIT",
+  "description": "Direct local control of a Dyson HushJet Purifier Compact (HJ10), without Home Assistant",
+  "kinds": ["service", "bar-widget"],
+  "entryPoints": {"service": "Service.qml", "barWidget": "BarWidget.qml"},
+  "barWidget": {
+    "displayName": "Dyson HushJet",
+    "description": "Air quality and fan control for a Dyson HJ10 on the local network",
+    "category": "Info",
+    "defaultSection": "right",
+    "allowMultiple": false,
+    "defaults": {"barMetric": "pm25"},
+    "schema": [{"key": "barMetric", "type": "string", "label": "Bar value (pm25, speed or none)", "defaultValue": "pm25"}]
+  }
+}

@@ -1,0 +1,96 @@
+# Dyson HushJet for Omarchy
+
+Air quality and fan control for the **Dyson HushJet Purifier Compact (HJ10)** in the Omarchy bar. It talks to the
+purifier directly over your local network, without Home Assistant and without Dyson's cloud.
+
+Not affiliated with or endorsed by Dyson.
+
+## Requirements
+
+- Omarchy 4.5 or later
+- A Dyson HJ10 (product type 897) on the same network, set up in the MyDyson app
+- Go 1.27 or later to build
+- `secret-tool` with a running keyring; Omarchy ships both
+
+Other Dyson models are not supported.
+
+## Install
+
+```bash
+make build
+./dyson-backend login
+./scripts/install-local.sh
+```
+
+`login` needs your MyDyson account **once**: email, password and the code Dyson emails you. It reads the purifier's
+local password from your account, saves it in the keyring and tests the connection. Your MyDyson password is sent only
+to Dyson and is never saved. The panel's *Sign in* button runs the same command.
+
+Setting up the purifier's Wi-Fi again changes its local password. The widget then asks you to sign in once more.
+
+If your network blocks mDNS, give the purifier a fixed address in your router and run
+`./dyson-backend login -host <ip>`. The plugin then always uses that address, on other networks too, where it could
+belong to someone else's device. On a laptop, prefer mDNS.
+
+## Use
+
+| Where | Action |
+| --- | --- |
+| Bar, left click | Open the panel |
+| Bar, middle click | Turn on or off |
+| Bar, scroll | Change the speed while it is on |
+| Panel keys | `←` `→` speed, `Space`/`p` power, `a` auto, `n` night mode, `r` refresh |
+
+The bar shows PM2.5. Set `barMetric` to `speed` or `none` in the widget's settings to change that. The icon turns to the
+alert color above 35 µg/m³, when the purifier reports a fault, or when you need to sign in. The chart's dashed line is
+WHO's 24-hour guideline for PM2.5, 15 µg/m³.
+
+For keybindings:
+
+```bash
+omarchy-shell sgruendel.dyson toggle   # the panel
+omarchy-shell sgruendel.dyson power
+omarchy-shell sgruendel.dyson auto
+omarchy-shell sgruendel.dyson night
+omarchy-shell sgruendel.dyson speed 5
+```
+
+`./dyson-backend status` prints the current state without changing anything.
+
+## How it works
+
+`Service.qml` runs one Go backend for all monitors. The backend finds the purifier over mDNS, keeps one MQTT connection
+to it and exchanges JSON lines with the widget; see [docs/protocol.md](docs/protocol.md).
+
+The purifier offers no encryption on the local network, so its local password and all commands cross your LAN in the
+clear. That is how Dyson built it, and it affects every local integration. The backend never falls back to an earlier
+address, so it sends the password only to a device that answers mDNS for the purifier's serial number, or to the address
+you fixed with `-host`.
+
+Private state is in `~/.local/state/sgruendel.dyson/`: `device.json` (serial, name, and the address if you fixed one) and
+`history.json` (a day of PM2.5 and PM10 averages). Signing in to another purifier starts a new history.
+
+## Remove
+
+```bash
+omarchy plugin remove sgruendel.dyson
+secret-tool clear application omarchy-dyson
+rm -r ~/.local/state/sgruendel.dyson
+```
+
+## Development
+
+`make check` runs the lints and tests, including the QML lint and plugin validation that need an Omarchy installation.
+`make vuln` scans for known vulnerabilities. Tests use a fake purifier and never touch your network.
+
+## Credits
+
+The HJ10's protocol was measured and documented by
+[jrmy-dev](https://github.com/jrmy-dev/smartthings-edge-drivers/blob/main/docs/protocols/dyson-hj10.md). The account
+login follows [libdyson-rest](https://github.com/cmgrayb/libdyson-rest). The idea came from
+[omarchy-dyson](https://github.com/AllStars101-sudo/omarchy-dyson), which supports many more models through Home
+Assistant. No code is reused from these projects.
+
+## License
+
+[MIT](LICENSE)
