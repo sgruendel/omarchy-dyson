@@ -1,4 +1,4 @@
-// Run with: node --test tests/
+// Run with: node --test tests/*.test.js
 const assert = require("node:assert/strict")
 const fs = require("node:fs")
 const path = require("node:path")

@@ -4,7 +4,7 @@ build:
 	CGO_ENABLED=0 go build -buildvcs=false -trimpath -o bin/omarchy-dyson .
 test:
 	go test -race ./...
-	node --test tests/
+	node --test tests/*.test.js
 lint:
 	go vet ./...
 	@test -z "$$(gofmt -l .)" || { gofmt -l .; echo 'gofmt: files need formatting' >&2; exit 1; }
