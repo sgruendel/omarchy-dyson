@@ -265,6 +265,40 @@ func TestHistoryBelongsToOnePurifier(t *testing.T) {
 	}
 }
 
+func TestUnreadableHistoryIsKept(t *testing.T) {
+	for _, tt := range []struct {
+		name, content string
+		kept          bool
+	}{
+		{"readable", `{"points":[]}`, false},
+		{"damaged", `{"points":[{"t":1,`, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "history.json")
+			if err := os.WriteFile(path, []byte(tt.content), 0600); err != nil {
+				t.Fatal(err)
+			}
+			a, err := newApp(dir, io.Discard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(a.history.Points) != 0 {
+				t.Fatalf("history = %+v", a.history)
+			}
+			a.history.Points = []Point{{Time: time.Now().UnixMilli(), PM25: 5}}
+			a.saveHistory()
+			after, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kept := string(after) == tt.content; kept != tt.kept {
+				t.Fatalf("file kept = %v, content %q", kept, after)
+			}
+		})
+	}
+}
+
 // connected returns an app with a session, for calling its methods directly.
 func connected(t *testing.T, purifier *dysontest.Purifier) *App {
 	t.Helper()

@@ -4,7 +4,10 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestSaveRoundTripAndRepairPermissions(t *testing.T) {
@@ -117,6 +120,43 @@ func TestLoadPermissionsRequiredOnlyForPrivateState(t *testing.T) {
 			}
 			if err == nil || private != nil {
 				t.Fatal("loose private state was not rejected before decoding")
+			}
+		})
+	}
+}
+
+func TestLoadRejectsUnsuitableFiles(t *testing.T) {
+	valid := `{"value":"saved"}`
+	for _, tt := range []struct {
+		name   string
+		create func(path string) error
+		ok     bool
+	}{
+		{"largest", func(path string) error {
+			return os.WriteFile(path, []byte(valid+strings.Repeat(" ", maxStateBytes-len(valid))), 0600)
+		}, true},
+		{"too large", func(path string) error {
+			return os.WriteFile(path, []byte(valid+strings.Repeat(" ", maxStateBytes-len(valid)+1)), 0600)
+		}, false},
+		{"pipe", func(path string) error { return syscall.Mkfifo(path, 0600) }, false},
+		{"directory", func(path string) error { return os.Mkdir(path, 0700) }, false},
+		{"endless device", func(path string) error { return os.Symlink("/dev/zero", path) }, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state.json")
+			if err := tt.create(path); err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]string
+			loaded := make(chan error, 1)
+			go func() { loaded <- Load(path, &got) }()
+			select {
+			case err := <-loaded:
+				if (err == nil) != tt.ok || (got != nil) != tt.ok {
+					t.Fatalf("Load = %v, value %v", err, got)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("Load is blocked")
 			}
 		})
 	}

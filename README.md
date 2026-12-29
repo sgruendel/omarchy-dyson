@@ -81,6 +81,8 @@ you fixed with `-host`.
 
 Private state is in `~/.local/state/sgruendel.dyson/`: `device.json` (serial, name, and the address if you fixed one)
 and `history.json` (a day of PM2.5 and PM10 averages). Signing in to another purifier starts a new history.
+If `history.json` cannot be read, the backend leaves it alone and keeps new readings only until it stops. Delete the
+file and restart the shell to save them again.
 
 ## Remove
 

@@ -108,6 +108,10 @@ type App struct {
 	state      dyson.State
 	status     Status
 	history    History
+	// keepHistoryFile is set if history.json could not be read, so that saving
+	// does not replace it. New readings then only last until the backend stops.
+	keepHistoryFile bool
+
 	retryDelay time.Duration
 	lastHeard  time.Time
 	lastSensor time.Time
@@ -131,14 +135,24 @@ func newApp(dir string, log io.Writer) (*App, error) {
 		status:      StatusStarting,
 	}
 	if err := storage.Load(a.historyPath, &a.history); err != nil {
-		a.logf("ignoring unreadable history: %v", err)
+		a.logf("starting without history and leaving %s as it is: %v", a.historyPath, err)
 		a.history = History{}
+		a.keepHistoryFile = true
 	}
 	a.history.prune(time.Now())
 	return a, nil
 }
 
 func (a *App) logf(format string, args ...any) { fmt.Fprintf(a.log, format+"\n", args...) }
+
+func (a *App) saveHistory() {
+	if a.keepHistoryFile {
+		return
+	}
+	if err := storage.Save(a.historyPath, a.history); err != nil {
+		a.logf("could not save history: %v", err)
+	}
+}
 
 func (a *App) snapshot() Snapshot {
 	s := Snapshot{
@@ -333,9 +347,7 @@ func (a *App) Run(ctx context.Context, in io.ReadCloser, out io.Writer) error {
 				return err
 			}
 			if closed {
-				if err := storage.Save(a.historyPath, a.history); err != nil {
-					a.logf("could not save history: %v", err)
-				}
+				a.saveHistory()
 				if err := emitHistory(); err != nil {
 					return err
 				}
