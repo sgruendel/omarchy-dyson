@@ -22,6 +22,7 @@ Column {
   readonly property string fontFamily: Style.font.family
 
   signal signInRequested()
+  signal installRequested()
 
   function toggle(what) {
     if (!ready) return
@@ -76,12 +77,13 @@ Column {
       text: root.ready ? "" : strings.t(Model.problemKey(root.snapshot.status))
     }
     Button {
-      visible: Model.needsLogin(root.snapshot.status)
-      text: strings.t("action.signIn")
+      readonly property bool installs: Model.needsInstall(root.snapshot.status)
+      visible: installs || Model.needsLogin(root.snapshot.status)
+      text: strings.t(installs ? "action.install" : "action.signIn")
       bordered: true
       foreground: root.foreground
       fontFamily: root.fontFamily
-      onClicked: root.signInRequested()
+      onClicked: installs ? root.installRequested() : root.signInRequested()
     }
   }
 

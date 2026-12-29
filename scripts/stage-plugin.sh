@@ -6,7 +6,7 @@ mkdir -p "$target/bin"
 # Every root-level QML file is a plugin component; tests live under tests/.
 cp "$root"/*.qml "$root/Model.js" "$target/"
 cp -R "$root/i18n" "$target/"
-for file in manifest.json dyson-backend README.md LICENSE; do
+for file in manifest.json dyson-backend install-backend backend.sha256 README.md LICENSE; do
   cp "$root/$file" "$target/$file"
 done
 cp "$root/bin/omarchy-dyson" "$target/bin/omarchy-dyson"

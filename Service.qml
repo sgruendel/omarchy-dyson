@@ -66,6 +66,13 @@ Item {
       Model.shellQuote(backendPath) + " login"])
   }
 
+  // Only ever called by the Install button.
+  function installBackend() {
+    if (installer.running || !Model.needsInstall(snapshot.status)) return
+    snapshot = ({status: "installing", faults: []})
+    installer.running = true
+  }
+
   function receive(line) {
     var message
     try { message = JSON.parse(line) } catch (e) { return }
@@ -91,12 +98,24 @@ Item {
     stdinEnabled: true
     stdout: SplitParser { onRead: function(line) { root.receive(line) } }
     stderr: SplitParser { onRead: function(line) { console.info("dyson: " + line) } }
-    onExited: {
-      root.snapshot = ({status: "backend", faults: []})
+    onExited: function(exitCode) {
       root.cancelSpeed()
-      if (root.stopping) return
+      // dyson-backend exits with 3 if there is no backend for this version.
+      root.snapshot = ({status: exitCode === 3 ? "missing" : "backend", faults: []})
+      if (root.stopping || exitCode === 3) return
       restart.interval = Math.min(60000, 1000 * Math.pow(2, root.restartAttempt++))
       restart.restart()
+    }
+  }
+  Process {
+    id: installer
+    command: [root.backendPath.replace(/dyson-backend$/, "install-backend")]
+    stdout: SplitParser { onRead: function(line) { console.info("dyson: " + line) } }
+    stderr: SplitParser { onRead: function(line) { console.warn("dyson: " + line) } }
+    onExited: function(exitCode) {
+      if (root.stopping) return
+      root.snapshot = ({status: exitCode === 0 ? "starting" : "installFailed", faults: []})
+      if (exitCode === 0) backend.running = true
     }
   }
   Timer { id: restart; onTriggered: if (!root.stopping) backend.running = true }

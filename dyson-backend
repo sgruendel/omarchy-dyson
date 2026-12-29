@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
+# Starts the Go backend if it belongs to this version of the plugin.
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-if [[ ! -x "$root/bin/omarchy-dyson" ]]; then
-  echo 'Go backend is missing. Run make build in the plugin checkout.' >&2
-  exit 1
+backend="$root/bin/omarchy-dyson"
+version="$(sed -n 's/^ *"version": "\([0-9A-Za-z.-]*\)".*/\1/p' "$root/manifest.json")"
+if [[ ${1:-} == --plugin-version ]]; then
+  echo "$version"
+  exit
 fi
-exec "$root/bin/omarchy-dyson" "$@"
+# After a plugin update, the backend may still be the previous one.
+if [[ ! -x $backend || "$("$backend" version 2>/dev/null)" != "$version" ]]; then
+  echo "The backend $version is missing. Run $root/install-backend, or make build in a checkout." >&2
+  exit 3 # Service.qml offers to install it.
+fi
+exec "$backend" "$@"

@@ -17,10 +17,22 @@ ShellRoot {
       speed: 3, manualSpeed: 3, faults: []}, values)))
   }
 
+  property var statuses: []
+  Connections {
+    target: service
+    function onSnapshotChanged() {
+      root.statuses.push(service.snapshot.status)
+      if (service.snapshot.status === "missing" || service.snapshot.status === "installFailed") service.installBackend()
+    }
+  }
   Timer {
     interval: 20; repeat: true; running: true
     onTriggered: {
       if (!service.ready) return
+      root.check(root.statuses.join() === "missing,installing,installFailed,installing,starting,ready",
+        "a missing backend is installed when asked: " + root.statuses)
+      service.installBackend()
+      root.check(service.ready, "a working backend is not replaced")
       stop()
       root.check(service.history.length === 1, "history is delivered")
       service.changeSpeed(1)

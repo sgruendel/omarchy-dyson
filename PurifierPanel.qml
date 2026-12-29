@@ -62,6 +62,7 @@ Panel {
           width: parent.width
           bar: root.bar
           service: root.service
+          onInstallRequested: root.service.installBackend()
           onSignInRequested: { root.close(); root.service.signIn() }
         }
       }

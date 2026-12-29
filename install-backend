@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Downloads the Go backend of this plugin version from its GitHub release and
+# checks it against backend.sha256. The panel's Install button runs this.
+set -euo pipefail
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+version="$("$root/dyson-backend" --plugin-version)"
+# The backend has 8 MB. The limit keeps a wrong response from filling the disk.
+max_size=32M
+
+case "$(uname -m)" in
+  x86_64) arch=amd64 ;;
+  aarch64) arch=arm64 ;;
+  *)
+    echo "There is no prebuilt backend for $(uname -m). Run make build in $root." >&2
+    exit 1
+    ;;
+esac
+asset="omarchy-dyson_${version}_linux_$arch"
+checksum="$(awk -v asset="$asset" '$2 == asset {print $1}' "$root/backend.sha256")"
+if [[ ! $checksum =~ ^[0-9a-f]{64}$ ]]; then
+  echo "backend.sha256 has no checksum for $asset." >&2
+  exit 1
+fi
+
+mkdir -p "$root/bin"
+work="$(mktemp -d "$root/bin/.install.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+curl -fsSL --proto '=https' --retry 3 --connect-timeout 10 --max-time 120 --max-filesize "$max_size" \
+  -o "$work/backend" "https://github.com/sgruendel/omarchy-dyson/releases/download/v$version/$asset"
+if ! sha256sum --check --status <<< "$checksum  $work/backend"; then
+  echo 'The download does not match its checksum. Nothing was installed.' >&2
+  exit 1
+fi
+chmod 755 "$work/backend"
+mv "$work/backend" "$root/bin/omarchy-dyson"
+echo "Installed the backend $version in $root/bin"

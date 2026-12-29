@@ -23,7 +23,7 @@ function clampSpeed(speed) {
 // Problems that need the user's attention in the bar.
 function needsAttention(snapshot) {
   if (!snapshot) return false
-  if (["setup", "unauthorized", "keyring", "backend"].indexOf(snapshot.status) >= 0) return true
+  if (["setup", "unauthorized", "keyring", "backend", "missing", "installFailed"].indexOf(snapshot.status) >= 0) return true
   return snapshot.status === "ready"
     && (airLevel(snapshot.pm25) === "high" || (snapshot.faults || []).length > 0)
 }
@@ -33,6 +33,7 @@ function problemKey(status) {
   return status === "ready" ? "" : "status." + (status || "starting")
 }
 
+function needsInstall(status) { return status === "missing" || status === "installFailed" }
 function needsLogin(status) { return status === "setup" || status === "unauthorized" }
 
 function modeText(snapshot, speed, translate, format) {

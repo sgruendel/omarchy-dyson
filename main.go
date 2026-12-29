@@ -18,6 +18,7 @@ Without a command it serves the widget over stdin and stdout.
 Commands:
   login [-host ip]  read the local password from MyDyson once and save it
   status            connect, print the purifier's state and exit
+  version           print the version
 `
 
 func main() {
@@ -58,6 +59,9 @@ func run(args []string, in io.ReadCloser, out io.Writer) error {
 		return login(context.Background(), a, *host)
 	case "status":
 		return printStatus(ctx, a, out)
+	case "version":
+		_, err := fmt.Fprintln(out, a.version)
+		return err
 	}
 	flags.Usage()
 	return fmt.Errorf("unknown command %q", flags.Arg(0))

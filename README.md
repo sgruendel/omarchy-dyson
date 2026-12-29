@@ -3,6 +3,8 @@
 [![build](https://github.com/sgruendel/omarchy-dyson/actions/workflows/build.yaml/badge.svg)](https://github.com/sgruendel/omarchy-dyson/actions/workflows/build.yaml)
 [![Coverage](https://img.shields.io/badge/Coverage-85.2%25-brightgreen)](https://github.com/sgruendel/omarchy-dyson/actions/workflows/build.yaml)
 
+![The Dyson HushJet panel with particle readings, a 24-hour chart and fan controls](preview.png)
+
 Air quality and fan control for the **Dyson HushJet Purifier Compact (HJ10)** in the Omarchy bar. It talks to the
 purifier directly over your local network, without Home Assistant and without Dyson's cloud.
 
@@ -12,22 +14,29 @@ Not affiliated with or endorsed by Dyson.
 
 - Omarchy 4.5 or later
 - A Dyson HJ10 (product type 897) on the same network, set up in the MyDyson app
-- Go 1.27 or later to build
-- `secret-tool` with a running keyring; Omarchy ships both
+- A 64-bit x86 or ARM computer
+- `secret-tool` with a running keyring, and `curl`; Omarchy ships them
 
 Other Dyson models are not supported.
 
 ## Install
 
 ```bash
-make build
-./dyson-backend login
-./scripts/install-local.sh
+omarchy plugin add https://github.com/sgruendel/omarchy-dyson.git --enable
 ```
 
-`login` needs your MyDyson account **once**: email, password and the code Dyson emails you. It reads the purifier's
+Then click the fan icon in the bar:
+
+1. **Install** downloads the backend, a Go program of 8 MB, from this repository's GitHub release into the plugin's
+   folder. It is only used if it matches the checksum in `backend.sha256`. Nothing is downloaded before you click.
+2. **Sign in** opens a terminal and connects the plugin to your purifier.
+
+After a plugin update, the panel asks you to install the matching backend.
+
+Signing in needs your MyDyson account **once**: email, password and the code Dyson emails you. It reads the purifier's
 local password from your account, saves it in the keyring and tests the connection. Your MyDyson password is sent only
-to Dyson and is never saved. The panel's *Sign in* button runs the same command.
+to Dyson and is never saved. The button runs `./dyson-backend login` in the plugin's folder,
+`~/.config/omarchy/plugins/sgruendel.dyson`.
 
 Setting up the purifier's Wi-Fi again changes its local password. The widget then asks you to sign in once more.
 
@@ -70,8 +79,8 @@ clear. That is how Dyson built it, and it affects every local integration. The b
 address, so it sends the password only to a device that answers mDNS for the purifier's serial number, or to the address
 you fixed with `-host`.
 
-Private state is in `~/.local/state/sgruendel.dyson/`: `device.json` (serial, name, and the address if you fixed one) and
-`history.json` (a day of PM2.5 and PM10 averages). Signing in to another purifier starts a new history.
+Private state is in `~/.local/state/sgruendel.dyson/`: `device.json` (serial, name, and the address if you fixed one)
+and `history.json` (a day of PM2.5 and PM10 averages). Signing in to another purifier starts a new history.
 
 ## Remove
 
@@ -83,11 +92,18 @@ rm -r ~/.local/state/sgruendel.dyson
 
 ## Development
 
+`make build` builds the backend, which needs Go 1.27 or later, and `./scripts/install-local.sh` installs the plugin from
+a checkout.
+
 `make check` runs the lints and tests, including the QML lint and plugin validation that need an Omarchy installation.
 `make vuln` scans for known vulnerabilities. Tests use a fake purifier and never touch your network.
 
 GitHub Actions runs the checks on every push to `main` and on pull requests. When the Go test coverage changes (not
 counting the fake purifier), a bot commit on `main` updates the badge.
+
+To release, set the version in `manifest.json`, run `make release` and commit both it and `backend.sha256`. Then push a
+tag such as `v1.0.0`. The build is reproducible: GitHub Actions repeats it and only publishes files that match the
+committed checksums. Until then, the panel cannot install the new version.
 
 ## Credits
 

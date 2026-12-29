@@ -23,6 +23,9 @@ func TestCommandLine(t *testing.T) {
 	if err != nil || !strings.Contains(out, `"type":"snapshot"`) || !strings.Contains(out, `"type":"history"`) {
 		t.Errorf("serving = %q, %v", out, err)
 	}
+	if out, err := runWith("version"); err != nil || !strings.Contains(string(pluginManifest), `"version": "`+strings.TrimSpace(out)+`"`) {
+		t.Errorf("version = %q, %v", out, err)
+	}
 	if _, err := runWith("status"); !errors.Is(err, errSetup) {
 		t.Errorf("status = %v", err)
 	}
