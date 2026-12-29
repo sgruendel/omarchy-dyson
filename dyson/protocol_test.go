@@ -2,6 +2,7 @@ package dyson
 
 import (
 	"encoding/json/v2"
+	"maps"
 	"slices"
 	"testing"
 )
@@ -110,5 +111,27 @@ func TestSettingsPayload(t *testing.T) {
 	}
 	if got.Msg != "STATE-SET" || got.Reason != "LAPP" || got.Data["fnsp"] != "0010" || got.Data["auto"] != "OFF" || got.Data["fpwr"] != "ON" {
 		t.Fatalf("payload = %s", payload)
+	}
+}
+
+func TestSettingsUseTheAppsValues(t *testing.T) {
+	for name, test := range map[string]struct{ got, want Settings }{
+		"on":        {Power(true), Settings{"fpwr": "ON"}},
+		"off":       {Power(false), Settings{"fpwr": "OFF"}},
+		"night on":  {Night(true), Settings{"nmod": "ON"}},
+		"night off": {Night(false), Settings{"nmod": "OFF"}},
+		"auto":      {Auto(), Settings{"fpwr": "ON", "auto": "ON"}},
+	} {
+		if !maps.Equal(test.got, test.want) {
+			t.Errorf("%s = %v, want %v", name, test.got, test.want)
+		}
+	}
+}
+
+func TestFilterLifeStaysWithinPercent(t *testing.T) {
+	var s State
+	apply(t, &s, `{"msg":"CURRENT-STATE","product-state":{"fpwr":"ON","hflr":"0120","cflr":"INV"}}`)
+	if !is(s.HEPAFilter(), 100) || s.CarbonFilter() != nil {
+		t.Fatalf("filters = %v, %v", s.HEPAFilter(), s.CarbonFilter())
 	}
 }

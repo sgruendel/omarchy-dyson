@@ -24,8 +24,7 @@ import (
 
 var countryPattern = regexp.MustCompile(`^[A-Z]{2}$`)
 
-// login fetches the local password from MyDyson once and stores it in the
-// keyring. The account password and token are never written anywhere.
+// login signs in from a terminal.
 func login(ctx context.Context, a *App, host string) error {
 	if host != "" {
 		if _, err := netip.ParseAddr(host); err != nil {
@@ -36,16 +35,34 @@ func login(ctx context.Context, a *App, host string) error {
 	if !term.IsTerminal(terminal) {
 		return errors.New("login asks for your MyDyson password, so run it in a terminal")
 	}
-	fmt.Println("Sign in to MyDyson once to read the purifier's local password.")
-	fmt.Println("Your MyDyson password is sent to Dyson only and is not saved.")
-	fmt.Println()
-	in := bufio.NewReader(os.Stdin)
-	email, err := ask(in, "MyDyson email: ")
+	return signIn(ctx, a, host, dialog{
+		in: bufio.NewReader(os.Stdin), out: os.Stdout,
+		hidden:  func(prompt string) ([]byte, error) { return askHidden(terminal, prompt) },
+		account: cloud.New,
+		store:   keyring.Store,
+	})
+}
+
+// dialog is what signIn talks to, so tests can stand in for all of it.
+type dialog struct {
+	in      *bufio.Reader
+	out     io.Writer
+	hidden  func(prompt string) ([]byte, error)
+	account func(country string) *cloud.Client
+	store   func(ctx context.Context, serial, password string) error
+}
+
+// signIn fetches the local password from MyDyson once and stores it in the
+// keyring. The account password and token are never written anywhere.
+func signIn(ctx context.Context, a *App, host string, d dialog) error {
+	fmt.Fprint(d.out, "Sign in to MyDyson once to read the purifier's local password.\n",
+		"Your MyDyson password is sent to Dyson only and is not saved.\n\n")
+	email, err := ask(d.in, d.out, "MyDyson email: ")
 	if err != nil {
 		return err
 	}
 	country := localeCountry(os.Getenv("LC_ALL"), os.Getenv("LANG"))
-	answer, err := ask(in, fmt.Sprintf("Account country [%s]: ", country))
+	answer, err := ask(d.in, d.out, fmt.Sprintf("Account country [%s]: ", country))
 	if err != nil {
 		return err
 	}
@@ -55,17 +72,17 @@ func login(ctx context.Context, a *App, host string) error {
 	if email == "" || !countryPattern.MatchString(country) {
 		return errors.New("an email address and a two-letter country code are needed")
 	}
-	password, err := askHidden(terminal, "MyDyson password (hidden): ")
+	password, err := d.hidden("MyDyson password (hidden): ")
 	if err != nil {
 		return err
 	}
 
-	account := cloud.New(country)
+	account := d.account(country)
 	challenge, err := account.RequestCode(ctx, email)
 	if err != nil {
 		return err
 	}
-	code, err := ask(in, "Code from the email Dyson just sent: ")
+	code, err := ask(d.in, d.out, "Code from the email Dyson just sent: ")
 	if err != nil {
 		return err
 	}
@@ -76,7 +93,7 @@ func login(ctx context.Context, a *App, host string) error {
 	if err != nil {
 		return err
 	}
-	device, err := choose(in, os.Stdout, devices)
+	device, err := choose(d.in, d.out, devices)
 	if err != nil {
 		return err
 	}
@@ -86,18 +103,18 @@ func login(ctx context.Context, a *App, host string) error {
 	}
 	storeCtx, cancel := context.WithTimeout(ctx, keyringTimeout)
 	defer cancel()
-	if err := keyring.Store(storeCtx, device.Serial, local); err != nil {
+	if err := d.store(storeCtx, device.Serial, local); err != nil {
 		return err
 	}
 	if err := storage.Save(a.configPath, Config{Serial: device.Serial, Name: device.Name, FixedHost: host}); err != nil {
 		return err
 	}
-	fmt.Println("\nSaved the local password in the keyring. Testing the connection…")
-	return printStatus(ctx, a, os.Stdout)
+	fmt.Fprintln(d.out, "\nSaved the local password in the keyring. Testing the connection…")
+	return printStatus(ctx, a, d.out)
 }
 
-func ask(in *bufio.Reader, prompt string) (string, error) {
-	fmt.Print(prompt)
+func ask(in *bufio.Reader, out io.Writer, prompt string) (string, error) {
+	fmt.Fprint(out, prompt)
 	line, err := in.ReadString('\n')
 	if err != nil {
 		return "", err
@@ -157,7 +174,7 @@ func choose(in *bufio.Reader, out io.Writer, devices []cloud.Device) (cloud.Devi
 	for i, d := range supported {
 		fmt.Fprintf(out, "%d) %q (%s)\n", i+1, d.Name, d.Serial)
 	}
-	answer, err := ask(in, "Which purifier? ")
+	answer, err := ask(in, out, "Which purifier? ")
 	if err != nil {
 		return cloud.Device{}, err
 	}

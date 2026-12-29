@@ -1,6 +1,7 @@
 /bin/
 /dist/
 /coverage.out
+/coverage-shipped.out
 /coverage-summary.out
 *.log
 /.agents/

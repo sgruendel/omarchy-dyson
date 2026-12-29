@@ -97,6 +97,7 @@ type App struct {
 	version     string
 	log         io.Writer
 	port        int
+	tick        time.Duration
 	password    func(ctx context.Context, serial string) (string, error)
 	resolve     func(ctx context.Context, serial string, window time.Duration) (netip.Addr, error)
 
@@ -124,6 +125,7 @@ func newApp(dir string, log io.Writer) (*App, error) {
 		version:     version,
 		log:         log,
 		port:        dyson.Port,
+		tick:        tickInterval,
 		password:    keyring.Lookup,
 		resolve:     dyson.Resolve,
 		status:      StatusStarting,
@@ -284,7 +286,7 @@ func (a *App) Run(ctx context.Context, in io.ReadCloser, out io.Writer) error {
 		return err
 	}
 	lines := readLines(ctx, in)
-	ticker := time.NewTicker(tickInterval)
+	ticker := time.NewTicker(a.tick)
 	defer ticker.Stop()
 	lastTick := time.Now().Round(0)
 
@@ -365,7 +367,7 @@ func (a *App) Run(ctx context.Context, in io.ReadCloser, out io.Writer) error {
 		case <-ticker.C:
 			// Round(0) drops the monotonic reading, which stops during sleep.
 			now := time.Now().Round(0)
-			slept := now.Sub(lastTick) > tickInterval+sleepGap
+			slept := now.Sub(lastTick) > a.tick+sleepGap
 			lastTick = now
 			if a.connecting {
 				continue

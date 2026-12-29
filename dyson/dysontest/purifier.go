@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/eclipse/paho.mqtt.golang/packets"
 )
@@ -26,6 +27,7 @@ type Purifier struct {
 	conns    map[net.Conn]bool
 	logins   int
 	refused  string
+	requests map[string]int
 }
 
 func Start(t testing.TB) *Purifier {
@@ -34,7 +36,7 @@ func Start(t testing.TB) *Purifier {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &Purifier{listener: listener, conns: map[net.Conn]bool{}, state: map[string]string{
+	p := &Purifier{listener: listener, conns: map[net.Conn]bool{}, requests: map[string]int{}, state: map[string]string{
 		"fpwr": "ON", "auto": "ON", "fnsp": "AUTO", "fnst": "FAN", "nmod": "OFF",
 		"hflr": "0098", "hflt": "EHEP", "cflr": "0095", "cflt": "CARF", "sltm": "OFF",
 	}}
@@ -59,6 +61,26 @@ func (p *Purifier) Logins() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.logins
+}
+
+// Requests counts the commands received so far by their msg. A command counts
+// before it is acknowledged, so the count is current once sending it returns.
+func (p *Purifier) Requests() map[string]int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return maps.Clone(p.requests)
+}
+
+// Receive waits for a value that should arrive almost at once.
+func Receive[T any](t testing.TB, from <-chan T, what string) T {
+	t.Helper()
+	select {
+	case value := <-from:
+		return value
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s never arrived", what)
+		panic("unreachable")
+	}
 }
 
 // Refuse makes the purifier refuse subscriptions to a topic.
@@ -129,8 +151,9 @@ func (p *Purifier) serve(conn net.Conn) {
 		case *packets.PublishPacket:
 			ack := packets.NewControlPacket(packets.Puback).(*packets.PubackPacket)
 			ack.MessageID = packet.MessageID
+			message := p.parse(packet)
 			if err = ack.Write(conn); err == nil {
-				err = p.command(conn, packet)
+				err = p.answer(conn, message)
 			}
 		case *packets.PingreqPacket:
 			err = packets.NewControlPacket(packets.Pingresp).Write(conn)
@@ -143,14 +166,24 @@ func (p *Purifier) serve(conn net.Conn) {
 	}
 }
 
-func (p *Purifier) command(conn net.Conn, packet *packets.PublishPacket) error {
-	var message struct {
-		Msg  string            `json:"msg"`
-		Data map[string]string `json:"data"`
-	}
+type command struct {
+	Msg  string            `json:"msg"`
+	Data map[string]string `json:"data"`
+}
+
+// parse returns an empty command for anything the purifier would ignore.
+func (p *Purifier) parse(packet *packets.PublishPacket) command {
+	var message command
 	if packet.TopicName != "897/"+Serial+"/command" || json.Unmarshal(packet.Payload, &message) != nil {
-		return nil
+		return command{}
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.requests[message.Msg]++
+	return message
+}
+
+func (p *Purifier) answer(conn net.Conn, message command) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	switch message.Msg {

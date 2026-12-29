@@ -133,3 +133,69 @@ func TestRateLimitNamesStepAndTime(t *testing.T) {
 	retryAfter, body = "", `{"message":"slow down"}`
 	check(verifyWait, false)
 }
+
+func TestUnusableAnswers(t *testing.T) {
+	const (
+		userStatus = "/v3/userregistration/email/userstatus"
+		auth       = "/v3/userregistration/email/auth"
+		email      = "me@example.com"
+	)
+	type answer struct {
+		status int
+		body   string
+	}
+	requestCode := func(c *Client) error { _, err := c.RequestCode(t.Context(), email); return err }
+	login := func(c *Client) error { return c.Login(t.Context(), email, "pw", "c1", "1") }
+	active := answer{200, `{"accountStatus":"ACTIVE"}`}
+	for name, test := range map[string]struct {
+		call    func(*Client) error
+		answers map[string]answer // Other paths answer 200 with an empty object.
+		failsAt string
+		want    string
+	}{
+		"error repeating account data":    {requestCode, map[string]answer{userStatus: {503, email}}, userStatus, "HTTP 503"},
+		"web page repeating account data": {requestCode, map[string]answer{userStatus: {200, "<p>" + email}}, userStatus, "unreadable"},
+		"no challenge":                    {requestCode, map[string]answer{userStatus: active}, auth, "no login challenge"},
+		"no token":                        {login, nil, verifyPath, "no access token"},
+		"server error during login":       {login, map[string]answer{verifyPath: {500, email + " pw"}}, verifyPath, "HTTP 500"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var last string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				last = r.URL.Path
+				reply, ok := test.answers[last]
+				if !ok {
+					reply = answer{200, "{}"}
+				}
+				w.WriteHeader(reply.status)
+				_, _ = w.Write([]byte(reply.body))
+			}))
+			c := New("DE")
+			c.BaseURL = server.URL
+			err := test.call(c)
+			server.Close() // Also waits for the handler, which writes last.
+			if last != test.failsAt {
+				t.Errorf("failed at %s, want %s", last, test.failsAt)
+			}
+			if err == nil || !strings.Contains(err.Error(), test.want) || errors.Is(err, ErrRefused) {
+				t.Fatalf("err = %v, want %q", err, test.want)
+			}
+			if strings.Contains(err.Error(), email) || strings.Contains(err.Error(), "pw") {
+				t.Errorf("account data in %q", err)
+			}
+		})
+	}
+	server := httptest.NewServer(http.NotFoundHandler())
+	server.Close()
+	c := New("DE")
+	c.BaseURL = server.URL
+	if _, err := c.Devices(t.Context()); err == nil || !strings.Contains(err.Error(), "reach MyDyson") {
+		t.Errorf("unreachable = %v", err)
+	}
+}
+
+func TestChineseAccountsUseTheirOwnServer(t *testing.T) {
+	if cn, de := New("CN").BaseURL, New("DE").BaseURL; cn != "https://appapi.cp.dyson.cn" || de != "https://appapi.cp.dyson.com" {
+		t.Fatalf("servers = %s, %s", cn, de)
+	}
+}

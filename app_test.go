@@ -10,11 +10,14 @@ import (
 	"io"
 	"maps"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"omarchy-dyson/cloud"
+	"omarchy-dyson/dyson"
 	"omarchy-dyson/dyson/dysontest"
 	"omarchy-dyson/keyring"
 	"omarchy-dyson/storage"
@@ -42,6 +45,7 @@ func testApp(t *testing.T, purifier *dysontest.Purifier) *App {
 		t.Fatal(err)
 	}
 	a.port = purifier.Port()
+	a.tick = 50 * time.Millisecond
 	a.password = func(context.Context, string) (string, error) { return dysontest.Password, nil }
 	a.resolve = func(context.Context, string, time.Duration) (netip.Addr, error) {
 		return netip.MustParseAddr("127.0.0.1"), nil
@@ -258,6 +262,115 @@ func TestHistoryBelongsToOnePurifier(t *testing.T) {
 	h.Add(time.Now(), 50, nil)
 	if !h.SwitchTo("B") || len(h.Points) != 0 || h.pm25.count != 0 || h.Serial != "B" {
 		t.Fatalf("history mixes purifiers: %+v", h)
+	}
+}
+
+// connected returns an app with a session, for calling its methods directly.
+func connected(t *testing.T, purifier *dysontest.Purifier) *App {
+	t.Helper()
+	a := testApp(t, purifier)
+	configure(t, a)
+	result := a.connect(t.Context())
+	if result.err != nil {
+		t.Fatal(result.err)
+	}
+	a.session = result.session
+	t.Cleanup(a.drop)
+	a.lastHeard, a.lastSensor, a.lastState = time.Now(), time.Now(), time.Now()
+	for a.state.PM25() == nil || !a.state.Known() {
+		a.receive(dysontest.Receive(t, a.session.Messages(), "the first state"))
+	}
+	return a
+}
+
+func TestPollAsksOnlyForWhatIsDue(t *testing.T) {
+	purifier := dysontest.Start(t)
+	a := connected(t, purifier)
+	expect := func(when string, want map[string]int) {
+		t.Helper()
+		before := purifier.Requests()
+		if err := a.poll(t.Context(), false); err != nil {
+			t.Fatal(err)
+		}
+		sent := purifier.Requests()
+		for msg, count := range before {
+			if sent[msg] -= count; sent[msg] == 0 {
+				delete(sent, msg)
+			}
+		}
+		if !maps.Equal(sent, want) {
+			t.Errorf("%s: sent %v, want %v", when, sent, want)
+		}
+	}
+	nothing := map[string]int{}
+	expect("just connected", nothing)
+	a.lastSensor = time.Now().Add(-sensorInterval)
+	expect("sensors due", map[string]int{string(dyson.RequestSensors): 1})
+	expect("just after the sensors", nothing)
+	a.lastState = time.Now().Add(-stateInterval)
+	expect("state due", map[string]int{string(dyson.RequestState): 1, string(dyson.RequestFaults): 1})
+	expect("just after the state", nothing)
+}
+
+func TestPollNoticesDeadConnections(t *testing.T) {
+	purifier := dysontest.Start(t)
+	a := connected(t, purifier)
+	if err := a.poll(t.Context(), true); err == nil {
+		t.Error("kept the connection after sleep")
+	}
+	a.lastHeard = time.Now().Add(-silenceLimit - time.Second)
+	if err := a.poll(t.Context(), false); err == nil {
+		t.Error("silence not noticed")
+	}
+	a.lastHeard = time.Now()
+	purifier.Disconnect()
+	dysontest.Receive(t, a.session.Lost(), "the loss")
+	a.lastSensor = time.Time{}
+	if err := a.poll(t.Context(), false); err == nil {
+		t.Error("failed sensor request not noticed")
+	}
+	a.lastSensor, a.lastState = time.Now(), time.Time{}
+	if err := a.poll(t.Context(), false); err == nil {
+		t.Error("failed state request not noticed")
+	}
+}
+
+func TestExecuteReportsLostConnection(t *testing.T) {
+	purifier := dysontest.Start(t)
+	a := connected(t, purifier)
+	reconnect := func() { t.Error("reconnected while connected") }
+	if id, err := a.execute(t.Context(), []byte(`{"id":"1","op":"refresh"}`), reconnect); id != "1" || err != nil {
+		t.Fatalf("refresh = %q, %v", id, err)
+	}
+	purifier.Disconnect()
+	dysontest.Receive(t, a.session.Lost(), "the loss")
+	for _, line := range []string{`{"id":"2","op":"refresh"}`, `{"id":"2","op":"setPower","on":true}`} {
+		if id, err := a.execute(t.Context(), []byte(line), reconnect); id != "2" || err == nil || codeFor(err) != CodeFailed {
+			t.Errorf("%s = %q, %v", line, id, err)
+		}
+	}
+}
+
+func TestLeavingAutoWithoutKnownSpeed(t *testing.T) {
+	var a App
+	settings, err := a.settings(Command{Op: OpSetAuto, On: new(false)})
+	if want, _ := dyson.Speed(fallbackSpeed); err != nil || !maps.Equal(settings, want) {
+		t.Fatalf("settings = %v, %v", settings, err)
+	}
+}
+
+func TestDamagedInput(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "history.json"), []byte(`{"points":[{"t":1`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	a, err := newApp(dir, &log)
+	if err != nil || len(a.history.Points) != 0 || !strings.Contains(log.String(), "history") {
+		t.Fatalf("history = %v, %v, log %q", a.history.Points, err, &log)
+	}
+	if change, closed := a.receive([]byte("not json")); change != dyson.Nothing || closed || a.status == StatusReady {
+		t.Fatalf("damaged message = %v, %v, status %s", change, closed, a.status)
 	}
 }
 

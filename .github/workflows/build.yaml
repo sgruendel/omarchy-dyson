@@ -25,7 +25,10 @@ jobs:
           cache: true
       - run: make lint
       - run: make test GOTESTFLAGS="-covermode=atomic -coverprofile=coverage.out"
-      - run: go tool cover -func=coverage.out -o=coverage-summary.out
+      # The fake purifier is test code, so it does not count.
+      - run: |
+          grep -v /dysontest/ coverage.out > coverage-shipped.out
+          go tool cover -func=coverage-shipped.out -o=coverage-summary.out
       - run: make build
       - uses: actions/upload-artifact@v7
         with:

@@ -1,6 +1,7 @@
 package dyson_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -70,11 +71,7 @@ func TestSessionReportsLostConnection(t *testing.T) {
 	}
 	defer s.Close()
 	purifier.Disconnect()
-	select {
-	case <-s.Lost():
-	case <-time.After(5 * time.Second):
-		t.Fatal("loss not reported")
-	}
+	dysontest.Receive(t, s.Lost(), "the loss")
 }
 
 func TestDialRejectsUnsafeSerial(t *testing.T) {
@@ -82,5 +79,38 @@ func TestDialRejectsUnsafeSerial(t *testing.T) {
 		if _, err := dyson.Dial(t.Context(), "127.0.0.1:1", serial, "x"); err == nil {
 			t.Errorf("serial %q accepted", serial)
 		}
+	}
+}
+
+func TestDialFailures(t *testing.T) {
+	if _, err := dyson.Dial(t.Context(), "no-port", dysontest.Serial, "x"); err == nil {
+		t.Error("address without a port accepted")
+	}
+	// Nothing listens on port 1.
+	if _, err := dyson.Dial(t.Context(), "127.0.0.1:1", dysontest.Serial, "x"); err == nil || errors.Is(err, dyson.ErrUnauthorized) {
+		t.Errorf("closed port = %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if s, err := dyson.Dial(ctx, dysontest.Start(t).Address(), dysontest.Serial, dysontest.Password); err == nil {
+		s.Close()
+		t.Error("connected despite cancellation")
+	}
+}
+
+func TestSendingFailsOnceConnectionIsLost(t *testing.T) {
+	purifier := dysontest.Start(t)
+	s, err := dyson.Dial(t.Context(), purifier.Address(), dysontest.Serial, dysontest.Password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	purifier.Disconnect()
+	dysontest.Receive(t, s.Lost(), "the loss")
+	if err := s.Set(t.Context(), dyson.Power(true)); err == nil {
+		t.Error("command reported as sent")
+	}
+	if err := s.Request(t.Context(), dyson.RequestState); err == nil {
+		t.Error("request reported as sent")
 	}
 }
