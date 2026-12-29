@@ -1,5 +1,8 @@
 # Dyson HushJet for Omarchy
 
+[![build](https://github.com/sgruendel/omarchy-dyson/actions/workflows/build.yaml/badge.svg)](https://github.com/sgruendel/omarchy-dyson/actions/workflows/build.yaml)
+[![Coverage](https://img.shields.io/badge/Coverage-61.2%25-yellow)](https://github.com/sgruendel/omarchy-dyson/actions/workflows/build.yaml)
+
 Air quality and fan control for the **Dyson HushJet Purifier Compact (HJ10)** in the Omarchy bar. It talks to the
 purifier directly over your local network, without Home Assistant and without Dyson's cloud.
 
@@ -82,6 +85,9 @@ rm -r ~/.local/state/sgruendel.dyson
 
 `make check` runs the lints and tests, including the QML lint and plugin validation that need an Omarchy installation.
 `make vuln` scans for known vulnerabilities. Tests use a fake purifier and never touch your network.
+
+GitHub Actions runs the checks on every push to `main` and on pull requests. When the Go test coverage changes, a bot
+commit on `main` updates the badge.
 
 ## Credits
 

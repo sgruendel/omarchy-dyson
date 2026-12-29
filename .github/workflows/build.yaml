@@ -24,8 +24,14 @@ jobs:
           go-version-file: go.mod
           cache: true
       - run: make lint
-      - run: make test
+      - run: make test GOTESTFLAGS="-covermode=atomic -coverprofile=coverage.out"
+      - run: go tool cover -func=coverage.out -o=coverage-summary.out
       - run: make build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage-summary.out
+          if-no-files-found: error
 
   vuln:
     name: Vulnerabilities
@@ -48,3 +54,50 @@ jobs:
       - run: pacman -Syu --noconfirm --needed git make qt6-declarative quickshell ttf-dejavu
       - uses: actions/checkout@v7
       - run: make test-service
+
+  coverage-badge:
+    name: Coverage badge
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    needs: [test, service]
+    permissions:
+      contents: write
+    concurrency:
+      group: coverage-badge-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      # Skip the update if main has moved on since the tests ran.
+      - id: current
+        env:
+          TESTED_SHA: ${{ github.sha }}
+        run: |
+          if [ "$(git rev-parse HEAD)" = "$TESTED_SHA" ]; then
+            echo "update=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.current.outputs.update == 'true'
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - if: steps.current.outputs.update == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage
+      - if: steps.current.outputs.update == 'true'
+        uses: tj-actions/coverage-badge-go@481919ec72da287775fef015fd9011dc75a5db05 # v3
+        with:
+          filename: coverage-summary.out
+          link: https://github.com/sgruendel/omarchy-dyson/actions/workflows/build.yaml
+      - if: steps.current.outputs.update == 'true'
+        run: |
+          if git diff --quiet -- README.md; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add README.md
+          git commit -m 'chore: update coverage badge'
+          git push origin HEAD:main
